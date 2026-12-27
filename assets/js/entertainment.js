@@ -1,5 +1,5 @@
 /* ==========================================================================
-   MULTI TOOL HUB v6 — After Hours
+   MULTI TOOL HUB v7 — Recess
    Ambient Studio (Web Audio), Chromatic Lab (Canvas), Breathing Room.
    Everything runs locally. No network calls, no accounts, no tracking.
    ========================================================================== */

@@ -1,7 +1,8 @@
 /* ==========================================================================
-   MULTI TOOL HUB — Hub Assistant v6
-   Local-first intelligence: memory, intent routing, utilities, tool guides,
-   optional bring-your-own-key model streaming. No hub server is involved.
+   MULTI TOOL HUB — Hub Assistant v7
+   100% local, manual intelligence: persistent memory, conversational context,
+   intent routing, utilities, calculators and accurate tool/feature knowledge.
+   No API keys, no model endpoints, no network requests, no server.
    ========================================================================== */
 (function () {
   "use strict";
@@ -11,10 +12,8 @@
 
   /* ------------------------------------------------------------------ store */
   var LS = window.localStorage;
-  var HKEY = "mth.ai.history.v6";
-  var MKEY = "mth.ai.memory.v6";
-  var CKEY = "mth.ai.cfg.v6";
-  var GREET_KEY = "mth.ai.greet.session";
+  var HKEY = "mth.ai.history.v7";
+  var MKEY = "mth.ai.memory.v7";
 
   function get(key, fallback) {
     try { var raw = LS.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
@@ -27,18 +26,21 @@
   if (!memory || typeof memory !== "object") {
     memory = {
       name: "", facts: [], favourites: [], dislikes: [],
-      prefs: { units: "metric", tone: "professional", density: "comfortable" },
+      prefs: { units: "metric", tone: "professional", density: "comfortable", theme: "" },
       lastTool: "", lastQuery: "", lastResults: [],
+      recentQueries: [], topics: {},
       toolCounts: {}, visits: 0, interactions: 0,
       createdAt: now(), lastSeen: now()
     };
   }
-  memory.prefs = memory.prefs || { units: "metric", tone: "professional", density: "comfortable" };
+  memory.prefs = memory.prefs || { units: "metric", tone: "professional", density: "comfortable", theme: "" };
   memory.facts = Array.isArray(memory.facts) ? memory.facts : [];
   memory.favourites = Array.isArray(memory.favourites) ? memory.favourites : [];
   memory.dislikes = Array.isArray(memory.dislikes) ? memory.dislikes : [];
   memory.toolCounts = memory.toolCounts || {};
   memory.lastResults = Array.isArray(memory.lastResults) ? memory.lastResults : [];
+  memory.recentQueries = Array.isArray(memory.recentQueries) ? memory.recentQueries : [];
+  memory.topics = memory.topics && typeof memory.topics === "object" ? memory.topics : {};
   if (!memory.createdAt) memory.createdAt = now();
   memory.visits = (memory.visits || 0) + 1;
   memory.lastSeen = now();
@@ -46,13 +48,6 @@
 
   var history = get(HKEY, []);
   if (!Array.isArray(history)) history = [];
-  var cfg = get(CKEY, {
-    url: "https://api.groq.com/openai/v1/chat/completions",
-    model: "llama-3.3-70b-versatile",
-    key: "",
-    useModel: true
-  });
-  cfg.useModel = cfg.useModel !== false;
 
   var ctx = { lastTool: memory.lastTool || "", lastResults: memory.lastResults.slice(), lastTopic: "" };
   var busy = false;
@@ -111,6 +106,19 @@
     memory.lastResults = ctx.lastResults.slice(0, 5);
     set(MKEY, memory);
   }
+  function rememberConversation(q, topic) {
+    var cleanQ = String(q || "").trim().slice(0, 160);
+    if (cleanQ) {
+      memory.recentQueries = [cleanQ].concat(memory.recentQueries.filter(function (x) { return clean(x) !== clean(cleanQ); })).slice(0, 8);
+    }
+    if (topic) memory.lastQuery = topic;
+    var key = topic || "general";
+    memory.topics[key] = (memory.topics[key] || 0) + 1;
+    set(MKEY, memory);
+  }
+  function topTopics(n) {
+    return Object.keys(memory.topics || {}).sort(function (a, b) { return memory.topics[b] - memory.topics[a]; }).slice(0, n || 3);
+  }
 
   function extractMemory(text) {
     var l = clean(text), changed = [];
@@ -124,6 +132,20 @@
     }
     if (/\b(i prefer|use|switch to)\b.*\bimperial\b/.test(l) || /\bimperial units?\b/.test(l) || /\b(feet|inches|pounds|lbs)\b/.test(l) && /prefer/.test(l)) {
       memory.prefs.units = "imperial"; changed.push("units");
+    }
+    if ((m = l.match(/\bi (?:work|am) (?:as|in|on)\s+(.+)/))) {
+      addFact("Work context: " + m[1].replace(/[.!?].*$/, "").trim(), "context");
+      changed.push("context");
+    }
+    if ((m = l.match(/\b(?:i'm|i am) working on\s+(.+)/))) {
+      addFact("Current project: " + m[1].replace(/[.!?].*$/, "").trim(), "context");
+      changed.push("context");
+    }
+    if (/\b(?:i prefer|i like)\b.*\b(?:concise|brief|short|direct)\b/.test(l)) {
+      memory.prefs.tone = "concise"; changed.push("tone");
+    }
+    if (/\b(?:i prefer|i like)\b.*\b(?:detailed|thorough|step by step)\b/.test(l)) {
+      memory.prefs.tone = "detailed"; changed.push("tone");
     }
     if (/\bremember (that )?(.+)/.test(l)) {
       var fact = text.replace(/^.*?\bremember (that )?/i, "").trim();
@@ -162,18 +184,25 @@
   function memorySummary() {
     var lines = [];
     lines.push("**Name:** " + (memory.name || "not set"));
-    lines.push("**Units:** " + memory.prefs.units);
+    lines.push("**Units:** " + memory.prefs.units + " · **Style:** " + (memory.prefs.tone || "professional"));
     lines.push("**Last tool:** " + (memory.lastTool && toolById(memory.lastTool) ? toolById(memory.lastTool).title : "none yet"));
+    lines.push("**Conversation:** " + memory.interactions + " message" + (memory.interactions === 1 ? "" : "s") + " across " + memory.visits + " visit" + (memory.visits === 1 ? "" : "s"));
     if (memory.favourites.length) {
       lines.push("**Favourites:** " + memory.favourites.map(function (id) {
         var t = toolById(id); return t ? t.title : id;
       }).join(", "));
     }
+    var topics = topTopics(3);
+    if (topics.length) lines.push("**Recent topics:** " + topics.join(", "));
+    if (memory.recentQueries.length) {
+      lines.push("**Last questions:**");
+      memory.recentQueries.slice(0, 3).forEach(function (qq) { lines.push("- " + qq); });
+    }
     if (memory.facts.length) {
       lines.push("**Remembered:**");
       memory.facts.slice(-12).forEach(function (f) { lines.push("- " + f.text); });
     }
-    if (!memory.name && !memory.facts.length && !memory.favourites.length) {
+    if (!memory.name && !memory.facts.length && !memory.favourites.length && !memory.recentQueries.length) {
       lines.push("I have not stored any personal details yet. Try “my name is …” or “remember that I prep invoices every Friday”.");
     }
     return lines.join("\n");
@@ -380,19 +409,22 @@
     [/watermark.*(mine|my|added|output)|output.*watermark|limit|quota|paid|price|free/, "There is no hub watermark, export quota or paid tier. A watermark appears only when you add one yourself. Your practical limits are this device's memory and CPU.", ["Watermark PDF", "watermark"]],
     [/browser|safari|firefox|chrome|edge/, "Current Chrome, Edge, Firefox and Safari are supported. MediaRecorder and Web Audio features vary slightly by browser; when a capability is missing the tool says so instead of failing silently.", ["Video Compressor", "video-compress"]],
     [/youtube|instagram|downloader|loader\.to|legal.*download/, "The downloaders check a public link, then open a Loader.to card in a new tab. That provider receives the public URL; no file, account or password is sent. Save only content you own or have permission to keep.", ["YouTube Downloader", "youtube-downloader"]],
-    [/memory|remember|what do you know about me|personal/, "I keep a small memory in this browser's local storage: your name if you share it, preferences, favourites and facts you ask me to remember. Nothing is sent to a server. Use the Memory button to inspect or clear it.", ["Open my memory", "memory"]],
-    [/ai|model|api key|groq|openai|llm/, "Local mode needs no key. If you add your own provider key in Settings, messages go directly from this tab to that endpoint. The key stays in local storage and is never sent to the hub.", ["Open settings", "settings"]],
-    [/after hours|ambient|soundscape|rain|focus music|chromatic|palette|entertainment|game/, "After Hours is the optional downtime wing: Ambient Studio generates rain, ocean, forest and deep-focus sound with Web Audio; Chromatic Lab builds palettes and gradients; Focus Studio keeps a Pomodoro timer and task list. No games, no accounts.", ["Open After Hours", "entertainment"]],
+    [/memory|remember|what do you know about me|personal/, "I keep a memory in this browser's local storage: your name if you share it, preferences, favourites, facts you ask me to remember, recent questions and the topics you have worked on. Your conversation also persists across visits. Nothing is sent to a server. Use the Memory button to inspect or clear it.", ["Open my memory", "memory"]],
+    [/ai|model|api key|groq|openai|llm|assistant.*(work|local|offline)/, "This assistant is 100% local and manual. There is no API key, no model endpoint and no network call. It uses built-in tool knowledge, local calculators and a persistent memory in this browser to understand your requests and keep conversational context.", ["What can you do?", "what can you do"]],
+    [/after hours|ambient|soundscape|rain|focus music|chromatic|palette|entertainment|game|snake|2048/, "Recess (formerly After Hours) is the optional downtime wing: Ambient Studio generates rain, ocean, forest and deep-focus sound with Web Audio; Chromatic Lab builds palettes and gradients; Breathing Room guides paced breathing; Focus Studio keeps a Pomodoro timer and task list; and two self-contained local games — Snake and 2048 — are available with best scores stored on this device. No accounts, no uploads.", ["Open Recess", "entertainment"]],
     [/pdf editor|annotate|signature|redact|sticky|comment|underline|strike/, "The Viewer & Editor can add text, shapes, highlights, ink, images, watermarks, underline, strike-through, sticky comments, redaction/whiteout, signatures and blank pages. It also rotates, reorders, duplicates, splits and merges pages, then exports vector or flattened PDF.", ["Open Viewer & Editor", "viewer"]],
     [/compress.*pdf|reduce.*pdf|shrink.*pdf/, "Compress PDF has two modes: a lossless structure clean-up, or a lower-resolution rebuild for a much smaller file. Start lossless; if it is still too large, rebuild at 150–200 DPI.", ["Compress PDF", "compress"]],
     [/image.*size|compress.*image|target size|200 kb|photo/, "Image Compressor can target a quality level or a file size. For a 200 KB target, use JPG or WebP, keep the long edge around 1600–2000 px, and let the target-size pass tune quality for you.", ["Image Compressor", "image-compress"]],
     [/convert.*pdf.*word|pdf.*docx|editable.*pdf/, "PDF to Word rebuilds a real .docx from the PDF text layer with headings and page breaks. Scanned PDFs need OCR first. Complex layouts may need tidying in Word.", ["PDF to Word", "pdf-to-word"]],
     [/merge|combine.*pdf|join.*pdf/, "Merge PDF copies pages in the order you choose across multiple documents. Use the Viewer for visual reordering and annotations before export.", ["Merge PDF", "merge"]],
     [/split|extract.*page|separate.*pdf/, "Split PDF extracts ranges, splits every page, or creates fixed-size chunks and downloads a ZIP. The Viewer can also extract the current range with annotations included.", ["Split PDF", "split"]],
-    [/crop|trim|margin/, "Crop PDF gives you eight handles plus an auto-trim pass, and can apply the crop to one page or a range. The Viewer's export flattens the visible area, so preview before saving.", ["Crop PDF", "crop"]],
+    [/crop|trim|margin/, "Crop PDF is built per page: select any page and set its own drag-box or exact margins in %, mm, in or pt, plus its own target size (exact crop, A4, Letter, Legal, A3, Tabloid or custom dimensions), fit mode and rotation. Auto-trim works on one page or all pages, and you can copy a page's settings to a range or every page. Content is embedded as vector pages; the original file is never altered.", ["Crop PDF", "crop"]],
     [/video.*mp3|audio.*video|extract.*audio/, "Video to Audio extracts the audio track locally, with trim and fades, and exports WAV or MP3. Long videos use more memory because encoding happens on your device.", ["Video to Audio", "video-to-audio"]],
     [/video.*compress|reduce.*video|webm/, "Video Compressor re-encodes with MediaRecorder, choosing resolution, bitrate and trim range. WebM is the most reliable output across browsers.", ["Video Compressor", "video-compress"]],
-    [/background|transparent|cut ?out/, "Background Remover uses an edge-aware Canvas algorithm for flat or near-flat backgrounds. It works best on product shots and portraits with clean separation; complex scenes may need manual masking.", ["Background Remover", "background-remove"]]
+    [/background|transparent|cut ?out/, "Background Remover uses an edge-aware Canvas algorithm for flat or near-flat backgrounds. It works best on product shots and portraits with clean separation; complex scenes may need manual masking.", ["Background Remover", "background-remove"]],
+    [/reorder|rearrange|move pages|page order|rotate.*pdf/, "In the Viewer & Editor you can reorder pages visually with the page tray (arrows, drag or sort buttons), rotate individual pages, duplicate, insert blank pages, split out ranges and merge another PDF before exporting. Rotate PDF and Organize PDF handle whole-document batch operations.", ["Open Viewer & Editor", "viewer"]],
+    [/text edit|replace text|whiteout|edit words|redact|sticky|sign/, "The Viewer & Editor supports text notes, freehand ink, shapes, highlights, underline, strike-through, sticky comments, redaction blocks, whiteout, replace-text boxes, drawn signatures, image stamps and watermarks. Undo/redo and export to vector or flattened PDF are built in.", ["Open Viewer & Editor", "viewer"]],
+    [/custom (?:page )?size|dimensions|mm|inches|dpi/, "Crop PDF accepts exact margins in %, mm, in or pt and custom target page dimensions with a fit, fill or stretch scale mode. Exact crop mode preserves the cropped area at 1:1 point scale.", ["Crop PDF", "crop"]]
   ];
   function faq(q) {
     var l = clean(q);
@@ -433,11 +465,11 @@
     "- Find, explain and open any of the " + MTH.tools.length + " tools",
     "- Calculate, convert units, split bills and work with dates",
     "- Count, transform and encode text; generate passwords and UUIDs",
-    "- Remember your name, preferences, favourites and notes on this device",
-    "- Answer privacy, format, OCR and downloader questions",
-    "- Stream an answer from your own model key when local intent cannot help",
+    "- Remember your name, preferences, favourites, notes and conversational context on this device",
+    "- Answer privacy, format, OCR, crop, editing and downloader questions",
+    "- Work 100% locally: no API keys, no model endpoints and no network calls",
     "",
-    "Try: “merge two PDFs”, “compress a photo to 200 KB”, “18% tip on 84”, “my name is Alex”, or “open Ambient Studio”."
+    "Try: “merge two PDFs”, “crop page 3 to A4”, “compress a photo to 200 KB”, “18% tip on 84”, “my name is Alex”, or “open Recess”."
   ].join("\n");
 
   function localReply(q) {
@@ -458,7 +490,7 @@
       return { text: "Goodbye" + (memory.name ? ", " + memory.name : "") + ". Your files stay exactly where they are — on this device." };
     }
     if (/^(who are you|what are you|your name)\b/.test(l)) {
-      return { text: "I am the **Hub Assistant** for MULTI TOOL HUB v6. I run locally in this tab, remember useful context on this device, and only contact a model if you add your own API key. I am not a general cloud chatbot by default.", actions: [{ label: "What can you do?", prompt: "what can you do" }] };
+      return { text: "I am the **Hub Assistant** for MULTI TOOL HUB v7. I run entirely in this tab with no API keys, no external model and no network calls. I know every tool in this build, keep a persistent memory and conversational context on this device, and handle local calculations and guides.", actions: [{ label: "What can you do?", prompt: "what can you do" }] };
     }
 
     /* memory commands */
@@ -481,7 +513,7 @@
 
     /* help / lists */
     if (/^(help|what can you do|commands|capabilities|how do you work|\/help)\b/.test(l)) {
-      return { text: HELP_TEXT, actions: [{ label: "List tools", prompt: "list all tools" }, { label: "After Hours", prompt: "after hours" }] };
+      return { text: HELP_TEXT, actions: [{ label: "List tools", prompt: "list all tools" }, { label: "Open Recess", prompt: "recess" }] };
     }
     if (/^(list|show|see) (all )?(the )?tools|^what tools|^tool list|^catalogue$/.test(l) || l === "tools") {
       var cats = {};
@@ -502,19 +534,20 @@
     }
 
     /* special UI actions */
-    if (/^(shortcuts?|about|settings|__settings__)$/.test(l)) {
-      if (l === "settings") { return { text: "Open the assistant Settings drawer to add an optional endpoint, model and key. Local mode works without any key.", ui: "settings" }; }
-      if (l === "about") return { text: "MULTI TOOL HUB v6 — a local-first utility suite for PDF, image, media and After Hours work.\n\n" + MTH.credit, tools: [] };
+    if (/^(shortcuts?|about|settings|knowledge|__knowledge__)$/.test(l)) {
+      if (l === "settings") { return { text: "There are no API settings: this assistant is fully local with no keys or endpoints. Use the Memory button to manage what I remember on this device.", ui: "memory" }; }
+      if (l === "knowledge" || l === "__knowledge__") return { text: "**Built-in knowledge:** I know the purpose, capabilities and limitations of all " + MTH.tools.length + " tools, plus PDF editing, per-page cropping, privacy, formats and shortcuts. Nothing is fetched from a server.", ui: "knowledge" };
+      if (l === "about") return { text: "MULTI TOOL HUB v7 — a local-first corporate utility suite for PDF, image, media and Recess work.\n\n" + MTH.credit, tools: [] };
       return { text: "**Shortcuts:** Ctrl/⌘+K search · Ctrl/⌘+J assistant · Esc close · Ctrl/⌘+Z undo in Viewer · Ctrl/⌘+S export in Viewer." };
     }
     if (/^__memory__$/.test(l)) return { text: memorySummary(), ui: "memory" };
 
-    /* after-hours guide */
-    if (/after hours|ambient|soundscape|rain|ocean|chromatic|palette|breathing|entertainment/.test(l)) {
+    /* recess guide */
+    if (/after hours|recess|ambient|soundscape|rain|ocean|chromatic|palette|breathing|entertainment|snake|2048|game/.test(l)) {
       return {
-        text: "**After Hours** is the optional downtime wing, built with the same local-first rules.\n\n- **Ambient Studio** — generative rain, ocean, forest, deep-focus and night soundscapes with a live visualiser and fade timer.\n- **Chromatic Lab** — seed a palette, explore harmonies, copy CSS and export a PNG board.\n- **Focus Studio** — Pomodoro timer and a persistent task list, with a direct link to a break soundscape.\n\nNo games, no accounts, no uploads.",
+        text: "**Recess** is the optional downtime wing, built with the same local-first rules.\n\n- **Ambient Studio** — generative rain, ocean, forest, deep-focus and night soundscapes with a live visualiser and fade timer.\n- **Chromatic Lab** — seed a palette, explore harmonies, copy CSS and export a PNG board.\n- **Breathing Room** — four paced breathing rhythms with no scores or streaks.\n- **Focus Studio** — Pomodoro timer and a persistent task list.\n- **Snake & 2048** — two polished local games with best scores kept on this device.\n\nNo accounts, no uploads, no bloat.",
         tools: MTH.tools.filter(function (x) { return x.cat === "focus"; }),
-        actions: [{ label: "Open Ambient Studio", prompt: "open ambient studio" }, { label: "Open Chromatic Lab", prompt: "open chromatic lab" }]
+        actions: [{ label: "Open Recess", prompt: "__recess__" }, { label: "Open Ambient Studio", prompt: "open ambient studio" }, { label: "Play Snake", prompt: "__recess__" }]
       };
     }
 
@@ -638,8 +671,7 @@
     /* FAQ */
     var f = faq(raw);
     if (f) {
-      var acts = [];
-      if (f[1] && f[1].indexOf("Open") === 0) acts.push({ label: f[1], prompt: f[1] });
+      var acts = f[2] ? [{ label: f[2][0], prompt: f[2][1] }] : [];
       return { text: f[1], actions: acts };
     }
 
@@ -653,64 +685,13 @@
       return rec;
     }
 
-    /* unknown */
+    /* unknown — stay strictly local and helpful */
+    var hints = memory.recentQueries.length ? " You asked earlier: “" + memory.recentQueries[0] + "”." : "";
     return {
-      text: "I could not match that to a tool or a local command. Try describing the file and the result — for example “convert a PDF to Word” or “make a photo smaller than 500 KB”.\n\nI can also calculate (`18% of 840`), convert units (`5 mb to kb`), and manage memory (`my name is …`)." +
-        (cfg.key && cfg.useModel ? "\n\nI will ask your connected model for a broader answer." : "\n\nAdd your own API key in Settings if you want open-ended model answers."),
+      text: "I could not match that to a tool or a local command." + hints + "\n\nTry describing the file and the result — for example “crop page 3 to A4”, “convert a PDF to Word” or “make a photo smaller than 500 KB”. I can also calculate (`18% of 840`), convert units (`5 mb to kb`), and manage memory (`my name is …`).",
       unresolved: true,
-      actions: [{ label: "Show all tools", prompt: "list all tools" }, { label: "Open settings", prompt: "settings" }]
+      actions: [{ label: "Show all tools", prompt: "list all tools" }, { label: "What can you do?", prompt: "what can you do" }]
     };
-  }
-
-  /* --------------------------------------------------------------- LLM layer */
-  function memoryForModel() {
-    var lines = ["The user is using MULTI TOOL HUB v6, a local-first browser toolkit."];
-    if (memory.name) lines.push("User name: " + memory.name + ".");
-    lines.push("Preferred units: " + memory.prefs.units + ".");
-    if (memory.favourites.length) lines.push("Favourite tools: " + memory.favourites.map(function (id) { var t = toolById(id); return t ? t.title : id; }).join(", ") + ".");
-    if (memory.facts.length) lines.push("Remembered notes: " + memory.facts.slice(-10).map(function (f) { return f.text; }).join(" | ") + ".");
-    if (memory.lastTool) { var lt = toolById(memory.lastTool); if (lt) lines.push("Recently used tool: " + lt.title + "."); }
-    return lines.join(" ");
-  }
-  function modelMessages() {
-    var sys = "You are the Hub Assistant inside MULTI TOOL HUB, a local-first browser toolkit. Be concise, practical and accurate. Recommend the most relevant tool by name when useful. Never claim to upload or inspect files — you cannot see them. Never invent tools. Tools: " +
-      MTH.tools.map(function (t) { return t.title + " (" + t.href + ")"; }).join("; ") + ". Current page: " + location.pathname + ". " + memoryForModel();
-    return [{ role: "system", content: sys }].concat(history.slice(-12).map(function (h) { return { role: h.role, content: h.content }; }));
-  }
-  async function streamModel(onToken) {
-    if (!cfg.key) throw new Error("Add your own API key in Settings first.");
-    var res = await fetch(cfg.url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + cfg.key },
-      body: JSON.stringify({ model: cfg.model, stream: true, temperature: .4, messages: modelMessages() })
-    });
-    if (!res.ok) throw new Error("Provider returned HTTP " + res.status + ". Check the endpoint, model and key.");
-    if (!res.body || !res.body.getReader) {
-      var data = await res.json();
-      var text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-      if (!text) throw new Error("The provider returned no text.");
-      onToken(text); return text;
-    }
-    var reader = res.body.getReader(), dec = new TextDecoder(), buf = "", out = "";
-    for (;;) {
-      var chunk = await reader.read();
-      if (chunk.done) break;
-      buf += dec.decode(chunk.value, { stream: true });
-      var lines = buf.split("\n");
-      buf = lines.pop();
-      lines.forEach(function (line) {
-        line = line.trim();
-        if (!line || line.indexOf("data:") !== 0) return;
-        var payload = line.slice(5).trim();
-        if (payload === "[DONE]") return;
-        try {
-          var delta = JSON.parse(payload).choices[0].delta || {};
-          var piece = delta.content || "";
-          if (piece) { out += piece; onToken(out); }
-        } catch (e) {}
-      });
-    }
-    return out;
   }
 
   /* --------------------------------------------------------------- markdown */
@@ -741,9 +722,9 @@
     panel.innerHTML =
       '<div class="ai-head">' +
         '<span class="ai-orb-sm" aria-hidden="true">MTH</span>' +
-        '<div class="ai-title"><b>Hub Assistant</b><small data-ai-mode>Local intelligence · memory on</small></div>' +
+        '<div class="ai-title"><b>Hub Assistant</b><small data-ai-mode>100% local · memory on</small></div>' +
         '<button type="button" data-ai-drawer="memory" aria-label="Memory" title="Memory">' + MTH.ui.icon("shield", "", 14) + '</button>' +
-        '<button type="button" data-ai-drawer="settings" aria-label="Settings" title="Settings">' + MTH.ui.icon("settings", "", 14) + '</button>' +
+        '<button type="button" data-ai-drawer="knowledge" aria-label="Tool knowledge" title="Tool knowledge">' + MTH.ui.icon("layers", "", 14) + '</button>' +
         '<button type="button" data-ai-export aria-label="Export chat" title="Export chat">' + MTH.ui.icon("download", "", 14) + '</button>' +
         '<button type="button" data-ai-clear aria-label="Clear chat" title="Clear chat">' + MTH.ui.icon("trash", "", 14) + '</button>' +
         '<button type="button" data-ai-close aria-label="Close assistant" title="Close">' + MTH.ui.icon("close", "", 14) + '</button>' +
@@ -786,7 +767,8 @@
       if (act) {
         var p = act.dataset.aiAct;
         if (p === "__memory__") openDrawer("memory");
-        else if (p === "__settings__") openDrawer("settings");
+        else if (p === "__knowledge__") openDrawer("knowledge");
+        else if (p === "__recess__" || p === "recess") location.href = MTH.sitePath("entertainment.html");
         else if (p === "__home__") location.href = MTH.sitePath("index.html#tools");
         else if (act.dataset.aiGo) location.href = act.dataset.aiGo;
         else ask(p);
@@ -829,26 +811,27 @@
     if (!host) return;
     var chips = memory.name
       ? ["What can you do?", "Merge two PDFs", "Compress a photo to 200 KB", "Open Ambient Studio", "What do you remember?"]
-      : ["What can you do?", "Merge two PDFs", "18% tip on 84", "Compress an image", "Open After Hours"];
+      : ["What can you do?", "Merge two PDFs", "18% tip on 84", "Compress an image", "Open Recess"];
     host.innerHTML = chips.map(function (c) { return '<button type="button" data-ai-prompt="' + esc(c) + '">' + esc(c) + "</button>"; }).join("");
   }
 
   function updateMode() {
     var mode = panel.querySelector("[data-ai-mode]");
     var status = panel.querySelector("[data-ai-status]");
-    if (mode) mode.textContent = cfg.key ? "Local + your model · memory on" : "Local intelligence · memory on";
-    if (status) status.textContent = cfg.key ? "Model ready" : "Ready";
+    if (mode) mode.textContent = "100% local · memory on";
+    if (status) status.textContent = "Ready";
   }
 
   function greetingText() {
+    var g = timeGreeting() + (memory.name ? ", " + memory.name : "") + ".";
+    var lead = memory.lastTool && toolById(memory.lastTool)
+      ? " Last time we looked at **" + toolById(memory.lastTool).title + "**."
+      : "";
+    var recent = memory.recentQueries.length ? " Recently you asked: “" + memory.recentQueries[0] + "”." : "";
     if (!history.length) {
-      var g = timeGreeting() + (memory.name ? ", " + memory.name : "") + ".";
-      var lead = memory.lastTool && toolById(memory.lastTool)
-        ? " Welcome back. Last time we looked at **" + toolById(memory.lastTool).title + "**."
-        : "";
-      return g + lead + "\n\nI am your Hub Assistant. I know every tool in this build, I can calculate and convert, and I keep useful context in this browser. What are you working on?";
+      return g + lead + recent + "\n\nI am your local Hub Assistant. I know every tool in this build, can calculate and convert, and remember useful context on this device — with no API keys or network calls. What are you working on?";
     }
-    return "Welcome back" + (memory.name ? ", " + memory.name : "") + ". Your conversation and memory are still here. Pick up where you left off, or ask for something new.";
+    return "Welcome back" + (memory.name ? ", " + memory.name : "") + "." + lead + recent + " Your conversation and memory are still here. Pick up where you left off, or ask for something new.";
   }
 
   function restoreHistory() {
@@ -929,7 +912,8 @@
     history.push({ role: "user", content: q, at: now() });
     persistHistory();
     memory.interactions = (memory.interactions || 0) + 1;
-    set(MKEY, memory);
+    var topic = clean(q).split(/\s+/).slice(0, 3).join(" ");
+    rememberConversation(q, topic);
     busy = true;
     sendBtn.disabled = true;
     setStatus("Thinking");
@@ -945,29 +929,7 @@
       setTimeout(function () { location.href = reply.go; }, 520);
     }
     if (reply.ui === "memory") setTimeout(function () { openDrawer("memory"); }, 120);
-    if (reply.ui === "settings") setTimeout(function () { openDrawer("settings"); }, 120);
-
-    if (reply.unresolved && cfg.key && cfg.useModel) {
-      setStatus("Asking model");
-      typing.querySelector(".m-body").innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
-      try {
-        var streamed = await streamModel(function (partial) {
-          typing.querySelector(".m-body").innerHTML = md(partial);
-          logEl.scrollTop = logEl.scrollHeight;
-        });
-        if (streamed) {
-          typing.querySelector(".m-body").innerHTML = md(streamed);
-          history.push({ role: "assistant", content: streamed, at: now() });
-          persistHistory();
-          busy = false; sendBtn.disabled = false; setStatus("Ready");
-          return;
-        }
-      } catch (err) {
-        typing.querySelector(".m-body").innerHTML = md("I could not reach your model: " + err.message + "\n\n" + reply.text);
-        busy = false; sendBtn.disabled = false; setStatus("Model error");
-        return;
-      }
-    }
+    if (reply.ui === "knowledge") setTimeout(function () { openDrawer("knowledge"); }, 120);
 
     typing.querySelector(".m-body").innerHTML = md(reply.text || "");
     if (reply.tools && reply.tools.length) {
@@ -990,9 +952,8 @@
     logEl.scrollTop = logEl.scrollHeight;
     busy = false;
     sendBtn.disabled = false;
-    setStatus(cfg.key ? "Model ready" : "Ready");
+    setStatus("Ready");
     if (memory.name) renderChips();
-    if (reply.go) setTimeout(function () { location.href = reply.go; }, 650);
   }
 
   function persistHistory() {
@@ -1031,7 +992,8 @@
     toggle(true);
     if (seed) {
       if (seed === "__memory__") { openDrawer("memory"); return; }
-      if (seed === "__settings__") { openDrawer("settings"); return; }
+      if (seed === "__knowledge__") { openDrawer("knowledge"); return; }
+      if (seed === "__recess__" || seed === "recess") { location.href = MTH.sitePath("entertainment.html"); return; }
       inputEl.value = seed;
       autoGrow();
       inputEl.focus();
@@ -1050,30 +1012,18 @@
     if (isOpen) { d.classList.remove("on"); d.dataset.kind = ""; return; }
     d.dataset.kind = kind;
     d.classList.add("on");
-    if (kind === "settings") {
+    if (kind === "knowledge") {
+      var counts = {};
+      MTH.tools.forEach(function (t) { counts[t.cat] = (counts[t.cat] || 0) + 1; });
       d.innerHTML =
-        "<h4>Optional model connection</h4>" +
-        '<div class="hint">Local mode works with no key. If you add a key, each message goes straight from this tab to your provider — never to a hub server. The key stays in this browser.</div>' +
-        '<label>Endpoint<input data-cfg-url value="' + esc(cfg.url) + '" spellcheck="false"></label>' +
-        '<label>Model<input data-cfg-model value="' + esc(cfg.model) + '" spellcheck="false"></label>' +
-        '<label>API key<input data-cfg-key type="password" value="' + esc(cfg.key) + '" placeholder="Optional — stored locally" autocomplete="off"></label>' +
-        '<label class="check-line" style="display:flex;flex-direction:row;align-items:center;gap:7px;font-weight:600"><input type="checkbox" data-cfg-use ' + (cfg.useModel ? "checked" : "") + '> Use the model when local intent cannot answer</label>' +
-        '<div class="drawer-actions"><button type="button" class="btn btn--sm" data-cfg-save>Save</button><button type="button" class="btn btn--sm btn--ghost" data-cfg-close>Close</button><button type="button" class="btn btn--sm btn--danger" data-cfg-wipe>Remove key</button></div>';
-      d.querySelector("[data-cfg-save]").onclick = function () {
-        cfg.url = d.querySelector("[data-cfg-url]").value.trim() || cfg.url;
-        cfg.model = d.querySelector("[data-cfg-model]").value.trim() || cfg.model;
-        cfg.key = d.querySelector("[data-cfg-key]").value.trim();
-        cfg.useModel = d.querySelector("[data-cfg-use]").checked;
-        set(CKEY, cfg);
-        updateMode();
-        MTH.toast(cfg.key ? "Model settings saved locally." : "Saved. Local-only mode is active.", "ok");
-      };
-      d.querySelector("[data-cfg-wipe]").onclick = function () {
-        cfg.key = ""; set(CKEY, cfg); updateMode();
-        d.querySelector("[data-cfg-key]").value = "";
-        MTH.toast("API key removed from this browser.", "ok");
-      };
-      d.querySelector("[data-cfg-close]").onclick = function () { d.classList.remove("on"); d.dataset.kind = ""; };
+        "<h4>Built-in tool knowledge</h4>" +
+        '<div class="hint">All ' + MTH.tools.length + " tools across " + MTH.categories.length + " workspaces are indexed locally. No API, no key, no network call. Ask “explain [tool]”, “open [tool]” or a task like “crop page 3 to A4”.</div>" +
+        '<div class="mem-list">' + MTH.categories.map(function (c) {
+          return '<div class="mem-item"><span><b>' + esc(c.name) + "</b> · " + (counts[c.id] || 0) + " tools</span></div>";
+        }).join("") + "</div>" +
+        '<div class="hint"><b>Recent context:</b> ' + esc(memory.lastQuery || "none yet") + '</div>' +
+        '<div class="drawer-actions"><button type="button" class="btn btn--sm btn--ghost" data-kn-close>Close</button></div>';
+      d.querySelector("[data-kn-close]").onclick = function () { d.classList.remove("on"); d.dataset.kind = ""; };
     } else if (kind === "memory") {
       d.innerHTML =
         "<h4>Memory on this device</h4>" +

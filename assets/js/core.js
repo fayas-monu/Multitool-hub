@@ -10,8 +10,8 @@
   var assetsBase = scriptEl ? new URL("../", scriptEl.src).href : new URL("/assets/", location.href).href;
   var rootBase = scriptEl ? new URL("../../", scriptEl.src).href : new URL("/", location.href).href;
 
-  MTH.version = "6.0";
-  MTH.credit = "\u00A9 2026 MULTI TOOL HUB \u00B7 Developed by chank!nd3 p4d4y41! l FAYAS MONU";
+  MTH.version = "7.0";
+  MTH.credit = "\u00A9 2026 MULTI TOOL HUB \u00B7 Developed by chank!nd3 p4d4y41! | Fayas monu";
   MTH.assets = assetsBase;
   MTH.root = rootBase;
   MTH.asset = function (path) { return new URL(path, assetsBase).href; };

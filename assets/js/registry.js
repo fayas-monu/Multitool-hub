@@ -10,7 +10,7 @@
     { id: "image", name: "Image Lab", kicker: "02", href: "index.html#image", desc: "Compress, convert and clean up images locally." },
     { id: "media", name: "Media Desk", kicker: "03", href: "index.html#media", desc: "Re-encode video and extract audio in the browser." },
     { id: "download", name: "Downloaders", kicker: "04", href: "index.html#download", desc: "Check a public YouTube or Instagram link, then open the partner download card." },
-    { id: "focus", name: "After Hours", kicker: "05", href: "index.html#focus", desc: "Optional, high-craft downtime: ambient soundscapes, colour studies and calm focus rituals." }
+    { id: "focus", name: "Recess", kicker: "05", href: "index.html#focus", desc: "Optional local downtime: games, generative soundscapes, colour studies and calm focus rituals." }
   ];
 
   MTH.tools = [
@@ -188,6 +188,13 @@
       desc: "Build polished palettes and gradients from any seed colour, then copy the CSS or export a presentation-ready PNG board.",
       tags: ["Colour", "Palette", "Export"],
       aliases: "colour color palette gradient generator design brand hex css png moodboard swatch harmony"
+    },
+    {
+      id: "recess-games", title: "Snake & 2048", short: "Snake & 2048", cat: "focus", icon: "grid",
+      href: "entertainment.html#games",
+      desc: "Two self-contained local games with keyboard and touch controls. Best scores stay in this browser.",
+      tags: ["Games", "Local", "Offline"],
+      aliases: "snake 2048 game games play recess puzzle arcade tile merge high score"
     }
   ];
 
