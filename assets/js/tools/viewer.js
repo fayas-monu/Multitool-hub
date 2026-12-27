@@ -1289,7 +1289,7 @@
       "Document: " + (state.docName || "Untitled PDF"),
       "Exported: " + new Date().toLocaleString(),
       "Pages: " + state.pages.length + " · Annotations: " + rows.length,
-      "Developed by chank!nd3 p4d4y41! l FAYAS MONU",
+      "Developed by chank!nd3 p4d4y41! | Fayas monu",
       ""
     ];
     rows.forEach(function (r) {
