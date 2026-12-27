@@ -6,7 +6,7 @@
    ========================================================================== */
 "use strict";
 
-var VERSION = "mth-v6.0.0";
+var VERSION = "mth-v7.0.0";
 var SHELL_CACHE = VERSION + "-shell";
 var RUNTIME_CACHE = VERSION + "-runtime";
 
@@ -32,6 +32,7 @@ var SHELL = [
   "./assets/js/tools/shared.js",
   "./assets/js/v6.js",
   "./assets/js/entertainment.js",
+  "./assets/js/games.js",
 
   "./assets/logo-mark.svg",
   "./assets/og-cover.png",
@@ -41,8 +42,7 @@ var SHELL = [
   "./assets/apple-touch-icon.png",
 
   "./legal/terms.html",
-  "./legal/privacy.html",
-  "./entertainment.html"
+  "./legal/privacy.html"
 ];
 
 var TOOL_PAGES = [

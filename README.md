@@ -4,7 +4,7 @@
 
 A high-end, static, browser-native collection of tools for PDFs, images and media, wrapped in a polished corporate white/dark-neutral design system. The interface uses subtle 3D depth, restrained motion and a bold typographic identity. There is no account, no tracking and no server-side processing for the local tools. Files never leave the device.
 
-> **Credit:** `© 2026 MULTI TOOL HUB · Developed by chank!nd3 p4d4y41! l FAYAS MONU`
+> **Credit:** `© 2026 MULTI TOOL HUB · Developed by chank!nd3 p4d4y41! | Fayas monu`
 
 ![MULTI TOOL HUB](assets/og-cover.png)
 
@@ -138,9 +138,9 @@ assets/js/tools/viewer.js PDF viewer/editor engine (annotations, comments, expor
 
 ## Credits
 
-Designed and built for **MULTI TOOL HUB** by **FAYAS MONU**.
+Designed and built for **MULTI TOOL HUB** by **Fayas monu**.
 
-Credit line: `© 2026 MULTI TOOL HUB · Developed by chank!nd3 p4d4y41! l FAYAS MONU`
+Credit line: `© 2026 MULTI TOOL HUB · Developed by chank!nd3 p4d4y41! | Fayas monu`
 
 Open-source libraries: [pdf.js](https://mozilla.github.io/pdf.js/), [pdf-lib](https://pdf-lib.js.org/), [JSZip](https://stuk.github.io/jszip/), [docx](https://docx.js.org/), [lamejs](https://github.com/zhuker/lamejs), [Font Awesome](https://fontawesome.com/).
 
